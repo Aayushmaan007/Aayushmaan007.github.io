@@ -5,8 +5,8 @@
    - A rain cell over the headwaters feeds a river that runs down to a lake.
    - The lake is a 2D wave equation: rain and clicks make ripples, and the sun or moon
      is reflected in it.
-   - The bottom line shows the time at UConn, with a way back to the real time after
-     the time has been moved. */
+   - The bottom line always shows the real time at UConn. After the sky has been moved,
+     "Back to now" brings it back to match. */
 (function () {
   'use strict';
 
@@ -146,7 +146,13 @@
     lake0: [44, 50, 98], lake1: [11, 14, 38],
     refl: { x: 0, rgb: MOON_RGB, amp: 0.45 }
   };
-  try { state.offset = parseFloat(sessionStorage.getItem('timeOffset')) || 0; } catch (e) { /* storage off */ }
+  // Keep a moved sky when going from page to page; a reload or a new visit starts at now.
+  try {
+    var nav = performance.getEntriesByType('navigation')[0];
+    var samesite = document.referrer.indexOf(location.origin + '/') === 0;
+    if (samesite && !(nav && nav.type === 'reload')) state.offset = parseFloat(sessionStorage.getItem('timeOffset')) || 0;
+    else sessionStorage.removeItem('timeOffset');
+  } catch (e) { /* storage off */ }
 
   function normOffset(v) { v = ((v % 1440) + 1440) % 1440; return v > 720 ? v - 1440 : v; }
   function shownDate() { return new Date(Date.now() + state.offset * 60000); }
@@ -274,8 +280,8 @@
     return put(leftEdge, ty + Math.max(0, text.bottom + 12 - box.top) / s);
   }
 
-  // Work out the patch of open sky the sun and moon travel through: right of the
-  // rain cloud and of the text, from the ridge line up towards the top of the screen.
+  // Work out the path of the sun and moon: up from behind the hill at the left end,
+  // across the sky, and down behind the hill at the right end.
   function measureSky() {
     var s = scale(), vw = window.innerWidth, vh = window.innerHeight;
     var rpx = 32 * s, gap = 24;
@@ -285,35 +291,72 @@
       ['.name', '.tagline', '.links'].forEach(function (q) {
         var b = textRect(q);
         if (!b) return;
-        text = text || { right: 0, bottom: 0 };
+        text = text || { right: 0, bottom: 0, boxes: [] };
         text.right = Math.max(text.right, b.right);
         text.bottom = Math.max(text.bottom, b.bottom);
+        text.boxes.push(b);
       });
     }
+    placeRain(text, s, vw, vh, rpx, gap);
 
-    var rain = placeRain(text, s, vw, vh, rpx, gap);
-    var xL = rain.right + gap + rpx, xR = vw - gap - rpx - 8;
+    function svgY(px) { return VB_H - (vh - px) / s; }
+    var g = { s: s, vw: vw, vh: vh, rpx: rpx, xA: rpx, xB: vw - rpx, boxes: text ? text.boxes : [], under: null, xc: 0, fc: 0 };
     var topPx = Math.max(0.14 * vh, 56) + rpx;
-
-    if (text && text.right + gap + rpx > xL) {
-      if (xR - (text.right + gap + rpx) >= 4 * rpx) xL = text.right + gap + rpx;   // room beside the text
-      else topPx = Math.max(topPx, text.bottom + gap + rpx);                       // otherwise below it
+    if (text) {
+      var xc = text.right + gap + rpx;                       // first x clear of the text
+      if (g.xB - xc < 4 * rpx) {
+        topPx = Math.max(topPx, text.bottom + gap + rpx);    // text fills the width: stay below it
+      } else {
+        // Text on the left only: pass it early, in the first part of the day (or night).
+        g.xc = xc;
+        g.fc = Math.min(0.16, (xc - g.xA) / (g.xB - g.xA));
+        // Pass under the links where there is sky between them and the ridges.
+        var y = svgY(text.bottom + 14 + rpx);
+        if (y <= 500) g.under = y;
+      }
     }
-    if (xR - xL < 2 * rpx) xL = xR - 2 * rpx;
-
-    var yTop = VB_H - (vh - topPx) / s;
-    geo = { s: s, vw: vw, xL: xL, xR: xR, yTop: Math.min(yTop, HORIZON_Y - 80) };
+    g.yTop = Math.min(svgY(topPx), HORIZON_Y - 80);
+    geo = g;
   }
 
-  // Place an orb. frac runs 0 -> 1 from rising (left) to setting (right); height is
-  // elevation as a share of that day's highest point, so it clears the hills soon after rising.
+  // Screen x along the path. frac runs 0 -> 1 from rising (left end) to setting (right end).
+  function pathX(g, f) {
+    f = clamp(f, 0, 1);
+    if (!g.fc) return g.xA + f * (g.xB - g.xA);
+    // Two smooth pieces that meet at (fc, xc) with the same slope.
+    var h0 = g.fc, h1 = 1 - g.fc, d0 = (g.xc - g.xA) / h0, d1 = (g.xB - g.xc) / h1;
+    var m = 2 * d0 * d1 / (d0 + d1);
+    function piece(t, h, p0, p1, m0, m1) {
+      var t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * h * m0 + (3 * t2 - 2 * t3) * p1 + (t3 - t2) * h * m1;
+    }
+    return f < h0 ? piece(f / h0, h0, g.xA, g.xc, d0, m) : piece((f - h0) / h1, h1, g.xc, g.xB, m, d1);
+  }
+
+  // How clear of the text an orb is: 1 in open sky, down to 0.22 right behind the words,
+  // so the words stay readable while it passes.
+  function textFade(g, px, py) {
+    var d = Infinity;
+    g.boxes.forEach(function (b) {
+      var dx = Math.max(b.left - px, 0, px - b.right), dy = Math.max(b.top - py, 0, py - b.bottom);
+      d = Math.min(d, Math.sqrt(dx * dx + dy * dy));
+    });
+    return 0.22 + 0.78 * smooth(clamp((d - 0.9 * g.rpx) / (0.7 * g.rpx), 0, 1));
+  }
+
+  // Place an orb. Height is elevation as a share of that day's highest point, so it
+  // clears the hills soon after rising.
   function orbAt(frac, elev, peak) {
-    var g = geo;
-    var px = g.xL + clamp(frac, -0.06, 1.06) * (g.xR - g.xL);
+    var g = geo, px = pathX(g, frac);
     var y = elev >= 0
       ? HORIZON_Y - (HORIZON_Y - g.yTop) * Math.pow(clamp(elev / peak, 0, 1), 0.6)
       : HORIZON_Y - elev * 10;
-    return { x: (px - g.vw / 2) / g.s + 800, y: y, sx: px };
+    if (g.under !== null) {
+      var low = g.under + (g.yTop - g.under) * smooth(clamp((px - g.xc) / (0.22 * g.vw), 0, 1));
+      var k = 14, a = y - low;                               // smooth maximum of y and low
+      y = low + (a + Math.sqrt(a * a + k * k)) / 2;
+    }
+    return { x: (px - g.vw / 2) / g.s + 800, y: y, sx: px, clear: textFade(g, px, g.vh - (VB_H - y) * g.s) };
   }
 
   function applySky() {
@@ -328,11 +371,11 @@
     var rad = Math.PI / 180;
     var H0 = Math.acos(clamp(-Math.tan(LAT * rad) * Math.tan(sp.decl * rad), -1, 1)) / rad;
     var sun = orbAt((sp.ha + H0) / (2 * H0), e, 90 - Math.abs(LAT - sp.decl));
-    var sunOp = clamp((e + 5) / 5, 0, 1);
+    var sunOp = clamp((e + 5) / 5, 0, 1) * sun.clear;
     // The moon is drawn opposite the sun, as a full moon would be: it rises at sunset.
     var mha = sp.ha > 0 ? sp.ha - 180 : sp.ha + 180, Hm = 180 - H0;
     var moon = orbAt((mha + Hm) / (2 * Hm), -e, 90 - Math.abs(LAT + sp.decl));
-    var moonOp = clamp(-e / 5, 0, 1);
+    var moonOp = clamp(-e / 5, 0, 1) * moon.clear;
 
     if (sunEl) {
       sunEl.setAttribute('transform', 'translate(' + sun.x.toFixed(1) + ' ' + sun.y.toFixed(1) + ')');
@@ -341,7 +384,7 @@
       moonEl.style.opacity = moonOp.toFixed(3);
     }
 
-    var sunAmp = pal.reflect * clamp((e + 3) / 6, 0, 1), moonAmp = 0.45 * moonOp;
+    var sunAmp = pal.reflect * clamp((e + 3) / 6, 0, 1) * sun.clear, moonAmp = 0.45 * moonOp;
     state.refl = sunAmp >= moonAmp
       ? { x: sun.sx, rgb: pal.rgb.glow, amp: sunAmp }
       : { x: moon.sx, rgb: MOON_RGB, amp: moonAmp };
@@ -486,7 +529,7 @@
   function tickClock() {
     var el = document.getElementById('clock');
     if (!el) return;
-    var t = clockFmt.format(shownDate()).replace(/[\s ]*(AM|PM)$/i, function (m, p) { return ' ' + p.toLowerCase(); });
+    var t = clockFmt.format(new Date()).replace(/[\s ]*(AM|PM)$/i, function (m, p) { return ' ' + p.toLowerCase(); });
     el.textContent = 'It’s ' + t + ' at UConn';
     if (nowBtn) nowBtn.hidden = Math.abs(normOffset(state.offset)) < 1;
   }
