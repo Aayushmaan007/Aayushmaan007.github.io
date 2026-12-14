@@ -157,8 +157,7 @@
   function normOffset(v) { v = ((v % 1440) + 1440) % 1440; return v > 720 ? v - 1440 : v; }
   function shownDate() { return new Date(Date.now() + state.offset * 60000); }
   function saveOffset() {
-    state.offset = normOffset(state.offset);
-    try { sessionStorage.setItem('timeOffset', String(Math.round(state.offset))); } catch (e) { /* storage off */ }
+    try { sessionStorage.setItem('timeOffset', String(Math.round(normOffset(state.offset)))); } catch (e) { /* storage off */ }
   }
 
   /* ---------------- Scene markup ---------------- */
@@ -205,9 +204,9 @@
       '</defs>' +
       '<rect width="1600" height="1000" fill="url(#sc-sky)"/>' +
       starsSVG() +
-      '<g class="moon"><circle r="95" fill="url(#sc-mhalo)"/><circle class="moon-disc" r="22"/>' +
-      '<circle class="mare" cx="-7" cy="-5" r="5"/><circle class="mare" cx="6" cy="6" r="4"/><circle class="mare" cx="5" cy="-9" r="2.6"/></g>' +
-      '<g class="sun"><circle r="110" fill="url(#sc-shalo)"/><circle class="sun-disc" r="30"/></g>' +
+      '<g class="moon"><circle class="halo" r="95" fill="url(#sc-mhalo)"/><g class="disc"><circle class="moon-disc" r="22"/>' +
+      '<circle class="mare" cx="-7" cy="-5" r="5"/><circle class="mare" cx="6" cy="6" r="4"/><circle class="mare" cx="5" cy="-9" r="2.6"/></g></g>' +
+      '<g class="sun"><circle class="halo" r="110" fill="url(#sc-shalo)"/><g class="disc"><circle class="sun-disc" r="30"/></g></g>' +
       '<g class="wisp drift-a"><path d="M1060 236c34-14 78-16 112-10 34-12 92-10 124 6-34 12-196 16-236 4z"/></g>' +
       '<g class="wisp drift-b"><path d="M1290 132c30-12 70-14 100-8 30-10 80-8 108 6-30 10-172 14-208 2z"/></g>' +
       '<g class="raincell" transform="translate(120 6)">' + rainSVG() +
@@ -271,8 +270,8 @@
     return put(leftEdge, ty + Math.max(0, text.bottom + 12 - box.top) / s);
   }
 
-  // Work out the path of the sun and moon: up from behind the hill at the left end,
-  // across the sky, and down behind the hill at the right end.
+  // Size up the circle the sun and moon ride on. Its centre sits on the horizon in the
+  // middle of the screen, and it reaches from the hill at the left end to the one at the right.
   function measureSky() {
     var s = scale(), vw = window.innerWidth, vh = window.innerHeight;
     var rpx = 32 * s, gap = 24;
@@ -288,66 +287,35 @@
         text.boxes.push(b);
       });
     }
-    placeRain(text, s, vw, vh, rpx, gap);
+    var rain = placeRain(text, s, vw, vh, rpx, gap);
 
-    function svgY(px) { return VB_H - (vh - px) / s; }
-    var g = { s: s, vw: vw, vh: vh, rpx: rpx, xA: rpx, xB: vw - rpx, boxes: text ? text.boxes : [], under: null, xc: 0, fc: 0 };
-    var topPx = Math.max(0.14 * vh, 56) + rpx;
-    if (text) {
-      var xc = text.right + gap + rpx;                       // first x clear of the text
-      if (g.xB - xc < 4 * rpx) {
-        topPx = Math.max(topPx, text.bottom + gap + rpx);    // text fills the width: stay below it
-      } else {
-        // Text on the left only: pass it early, in the first part of the day (or night).
-        g.xc = xc;
-        g.fc = Math.min(0.16, (xc - g.xA) / (g.xB - g.xA));
-        // Pass under the links where there is sky between them and the ridges.
-        var y = svgY(text.bottom + 14 + rpx);
-        if (y <= 500) g.under = y;
-      }
-    }
-    g.yTop = Math.min(svgY(topPx), HORIZON_Y - 80);
-    geo = g;
+    var topPx = Math.max(0.14 * vh, 56) + rpx;                                  // centre of an orb at its highest
+    if (text && vw - text.right < 6 * rpx) topPx = Math.max(topPx, text.bottom + gap + rpx);   // text fills the width: stay below it
+    else topPx = Math.max(rpx + 6, Math.min(topPx, rain.top - rpx - 8));        // pass over the rain cloud
+
+    var up = HORIZON_Y - Math.min(VB_H - (vh - topPx) / s, HORIZON_Y - 80);
+    geo = { s: s, vw: vw, vh: vh, rpx: rpx, rx: vw / 2 - 1.1 * rpx, up: up, down: Math.max(1.6 * up, 400), boxes: text ? text.boxes : [] };
   }
 
-  // Screen x along the path. frac runs 0 -> 1 from rising (left end) to setting (right end).
-  function pathX(g, f) {
-    f = clamp(f, 0, 1);
-    if (!g.fc) return g.xA + f * (g.xB - g.xA);
-    // Two smooth pieces that meet at (fc, xc) with the same slope.
-    var h0 = g.fc, h1 = 1 - g.fc, d0 = (g.xc - g.xA) / h0, d1 = (g.xB - g.xc) / h1;
-    var m = 2 * d0 * d1 / (d0 + d1);
-    function piece(t, h, p0, p1, m0, m1) {
-      var t2 = t * t, t3 = t2 * t;
-      return (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * h * m0 + (3 * t2 - 2 * t3) * p1 + (t3 - t2) * h * m1;
-    }
-    return f < h0 ? piece(f / h0, h0, g.xA, g.xc, d0, m) : piece((f - h0) / h1, h1, g.xc, g.xB, m, d1);
-  }
-
-  // How clear of the text an orb is: 1 in open sky, down to 0.22 right behind the words,
-  // so the words stay readable while it passes.
-  function textFade(g, px, py) {
-    var d = Infinity;
+  // Place an orb on the circle. Angle 0 is rising (left), PI/2 the highest point, PI setting
+  // (right), and from PI to 2 PI it is behind the hills.
+  function orbAt(angle) {
+    var g = geo, sn = Math.sin(angle);
+    var px = g.vw / 2 - g.rx * Math.cos(angle);
+    var y = HORIZON_Y - (sn > 0 ? g.up : g.down) * sn;
+    var py = g.vh - (VB_H - y) * g.s, d = Infinity;
     g.boxes.forEach(function (b) {
       var dx = Math.max(b.left - px, 0, px - b.right), dy = Math.max(b.top - py, 0, py - b.bottom);
       d = Math.min(d, Math.sqrt(dx * dx + dy * dy));
     });
-    return 0.22 + 0.78 * smooth(clamp((d - 0.9 * g.rpx) / (0.7 * g.rpx), 0, 1));
+    // clear: 1 in open sky, 0 right behind the words.
+    return { x: (px - g.vw / 2) / g.s + 800, y: y, sx: px, clear: smooth(clamp((d / g.rpx - 0.95) / 0.6, 0, 1)) };
   }
 
-  // Place an orb. Height is elevation as a share of that day's highest point, so it
-  // clears the hills soon after rising.
-  function orbAt(frac, elev, peak) {
-    var g = geo, px = pathX(g, frac);
-    var y = elev >= 0
-      ? HORIZON_Y - (HORIZON_Y - g.yTop) * Math.pow(clamp(elev / peak, 0, 1), 0.6)
-      : HORIZON_Y - elev * 10;
-    if (g.under !== null) {
-      var low = g.under + (g.yTop - g.under) * smooth(clamp((px - g.xc) / (0.22 * g.vw), 0, 1));
-      var k = 14, a = y - low;                               // smooth maximum of y and low
-      y = low + (a + Math.sqrt(a * a + k * k)) / 2;
-    }
-    return { x: (px - g.vw / 2) / g.s + 800, y: y, sx: px, clear: textFade(g, px, g.vh - (VB_H - y) * g.s) };
+  function drawOrb(el, orb, disc, halo) {
+    el.setAttribute('transform', 'translate(' + orb.x.toFixed(1) + ' ' + orb.y.toFixed(1) + ')');
+    el.querySelector('.disc').style.opacity = disc.toFixed(3);
+    el.querySelector('.halo').style.opacity = halo.toFixed(3);
   }
 
   function applySky() {
@@ -361,24 +329,23 @@
     // Half the length of the day as an hour angle (sunrise at -H0, sunset at +H0).
     var rad = Math.PI / 180;
     var H0 = Math.acos(clamp(-Math.tan(LAT * rad) * Math.tan(sp.decl * rad), -1, 1)) / rad;
-    var sun = orbAt((sp.ha + H0) / (2 * H0), e, 90 - Math.abs(LAT - sp.decl));
-    var sunOp = clamp((e + 5) / 5, 0, 1) * sun.clear;
-    // The moon is drawn opposite the sun, as a full moon would be: it rises at sunset.
     var mha = sp.ha > 0 ? sp.ha - 180 : sp.ha + 180, Hm = 180 - H0;
-    var moon = orbAt((mha + Hm) / (2 * Hm), -e, 90 - Math.abs(LAT + sp.decl));
-    var moonOp = clamp(-e / 5, 0, 1) * moon.clear;
+    // The sun goes over the top by day and behind the hills by night. The moon is a full
+    // moon, so it is always at the opposite end: it rises as the sun sets.
+    var angle = Math.abs(sp.ha) <= H0 ? Math.PI * (sp.ha + H0) / (2 * H0) : Math.PI * (1 + (mha + Hm) / (2 * Hm));
+    var sun = orbAt(angle), moon = orbAt(angle + Math.PI);
 
+    // The hills hide them when they set. Behind the words the disc softens, as if through haze.
     if (sunEl) {
-      sunEl.setAttribute('transform', 'translate(' + sun.x.toFixed(1) + ' ' + sun.y.toFixed(1) + ')');
-      sunEl.style.opacity = sunOp.toFixed(3);
-      moonEl.setAttribute('transform', 'translate(' + moon.x.toFixed(1) + ' ' + moon.y.toFixed(1) + ')');
-      moonEl.style.opacity = moonOp.toFixed(3);
+      drawOrb(sunEl, sun, (0.35 + 0.65 * sun.clear) * clamp((e + 7) / 4, 0, 1), clamp((e + 7) / 8, 0, 1));
+      drawOrb(moonEl, moon, (0.5 + 0.5 * moon.clear) * clamp((7 - e) / 4, 0, 1), clamp((3 - e) / 8, 0, 1));
     }
+    root.style.setProperty('--text-shade', (0.22 + 0.4 * (1 - (e > -3 ? sun : moon).clear)).toFixed(3));
 
-    var sunAmp = pal.reflect * clamp((e + 3) / 6, 0, 1) * sun.clear, moonAmp = 0.45 * moonOp;
-    state.refl = sunAmp >= moonAmp
-      ? { x: sun.sx, rgb: pal.rgb.glow, amp: sunAmp }
-      : { x: moon.sx, rgb: MOON_RGB, amp: moonAmp };
+    // One reflection at a time; the sun's has gone before the moon's begins.
+    state.refl = e > -3
+      ? { x: sun.sx, rgb: pal.rgb.glow, amp: pal.reflect * clamp((e + 3) / 6, 0, 1) * (0.5 + 0.5 * sun.clear) }
+      : { x: moon.sx, rgb: MOON_RGB, amp: 0.45 * clamp((-e - 3) / 6, 0, 1) * (0.5 + 0.5 * moon.clear) };
     state.lake0 = pal.rgb['lake-0'];
     state.lake1 = pal.rgb['lake-1'];
     if (lake) lake.recolor();
@@ -538,31 +505,48 @@
   }
 
   /* ---------------- Moving the time of day ---------------- */
-  var pending = false;
-  function setOffset(v) {
-    state.offset = v;
-    if (pending) return;
-    pending = true;
-    requestAnimationFrame(function () { pending = false; applySky(); });
+  // Input moves a target, and the sky glides towards it, so a wheel notch or a key press
+  // is a smooth movement and not a jump.
+  var target = state.offset, gliding = false, resetting = 0, lastT = 0, ease = 120;
+
+  function moveTo(v, ms) {
+    resetting++;                                   // any new input stops "Back to now"
+    target = v; ease = ms;
+    if (reduce) { state.offset = v; applySky(); saveOffset(); return; }
+    if (gliding) return;
+    gliding = true; lastT = performance.now();
+    requestAnimationFrame(glide);
+  }
+  function glide(t) {
+    if (!gliding) return;
+    var dt = clamp(t - lastT, 0, 50); lastT = t;
+    state.offset += (target - state.offset) * (1 - Math.exp(-dt / ease));
+    if (Math.abs(target - state.offset) < 0.3) { state.offset = target; gliding = false; }
+    applySky();
+    if (gliding) requestAnimationFrame(glide); else saveOffset();
   }
 
   function resetTime() {
-    var from = normOffset(state.offset);
-    if (reduce) { setOffset(0); saveOffset(); return; }
-    var t0 = performance.now(), dur = 800;
+    gliding = false;
+    var from = normOffset(state.offset), run = ++resetting;
+    if (reduce) { state.offset = target = 0; saveOffset(); applySky(); return; }
+    var t0 = performance.now(), dur = 700 + 1.8 * Math.abs(from);
     (function anim(t) {
+      if (run !== resetting) return;
       var k = clamp((t - t0) / dur, 0, 1);
-      k = 1 - Math.pow(1 - k, 3);
-      setOffset(from * (1 - k));
-      if (k < 1) requestAnimationFrame(anim); else { state.offset = 0; saveOffset(); applySky(); }
+      state.offset = target = from * (1 - smooth(k));
+      if (k === 1) saveOffset();
+      applySky();
+      if (k < 1) requestAnimationFrame(anim);
     })(t0);
   }
 
   function setupTimeControls(scene) {
     var sky = scene.querySelector('.scene-back');
-    var drag = null, saveTimer;
+    var drag = null;
 
-    // Drag across the sky: the full width of the screen is 24 hours.
+    // Drag across the sky: the full width of the screen is 12 hours, so the sun or moon
+    // keeps about the same pace as the pointer.
     sky.addEventListener('pointerdown', function (e) {
       if (e.button !== 0) return;
       drag = { x: e.clientX, off: state.offset, id: e.pointerId };
@@ -571,13 +555,12 @@
     });
     sky.addEventListener('pointermove', function (e) {
       if (!drag || e.pointerId !== drag.id) return;
-      setOffset(drag.off + (e.clientX - drag.x) / window.innerWidth * 1440);
+      moveTo(drag.off + (e.clientX - drag.x) / window.innerWidth * 720, 60);
     });
     function endDrag(e) {
       if (!drag || e.pointerId !== drag.id) return;
       drag = null;
       root.classList.remove('scrubbing');
-      saveOffset();
     }
     sky.addEventListener('pointerup', endDrag);
     sky.addEventListener('pointercancel', endDrag);
@@ -587,18 +570,14 @@
       var d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (isHome ? e.deltaY : 0);
       if (!d) return;
       if (e.deltaMode === 1) d *= 16;
-      setOffset(state.offset + d * 1.2);
-      clearTimeout(saveTimer);
-      saveTimer = setTimeout(saveOffset, 300);
+      moveTo((gliding ? target : state.offset) + clamp(d, -120, 120) * 0.5, 160);
     }, { passive: true });
 
     // Arrow keys on the home page: 20 minutes per press.
     if (isHome) {
       window.addEventListener('keydown', function (e) {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-        setOffset(state.offset + (e.key === 'ArrowRight' ? 20 : -20));
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(saveOffset, 300);
+        moveTo((gliding ? target : state.offset) + (e.key === 'ArrowRight' ? 20 : -20), 160);
       });
     }
   }
@@ -615,6 +594,7 @@
   setupTimeControls(scene);
 
   setInterval(applySky, 20000);
+  window.addEventListener('pagehide', saveOffset);
 
   function remeasure() { measureSky(); applySky(); }
   var rt;

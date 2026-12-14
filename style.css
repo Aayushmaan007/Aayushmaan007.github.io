@@ -128,7 +128,7 @@ a { color: var(--ink); }
   z-index: 1;
   max-width: 44rem;
   padding: clamp(3rem, 11vh, 7rem) var(--pad-x) 9rem;
-  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.22);
+  text-shadow: 0 1px 14px rgba(0, 0, 0, var(--text-shade, 0.22));   /* darker while the sun or moon is behind */
   pointer-events: none;   /* empty space passes through to the sky and lake */
 }
 .content > * { pointer-events: auto; }
