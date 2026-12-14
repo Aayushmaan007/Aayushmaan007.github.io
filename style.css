@@ -1,0 +1,222 @@
+/* Personal site: an illustrated watershed behind a short page of text.
+
+   Colour approach, per time of day:
+   - Sky: an analogous gradient (neighbouring hues) from zenith to horizon.
+   - Land: aerial perspective. Far ridges sit close to the horizon colour; each nearer
+     layer is darker and more saturated, so depth reads without outlines.
+   - Water: the river and lake take the sky's colours (reflection), lighter near the horizon.
+   - Sun or moon: a warm light, the complement of the cool sky, used only for the light
+     itself, its reflection and link hover lines.
+   - Text: warm off-white on the darker upper sky; contrast checked for every phase. */
+
+:root {
+  --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --pad-x: clamp(1.5rem, 6vw, 4.5rem);
+}
+
+/* ---------- Palette ----------
+   script.js blends four palettes (night, dawn, day, dusk) by the sun's height and
+   writes the result into these variables. The values here are the night palette,
+   used until the script runs. */
+:root {
+  --sky-0: #0a0f24; --sky-1: #161d42; --sky-2: #2f3566;
+  --far: #2b3160; --mid1: #20264f; --mid2: #191e43; --floor: #12163a;
+  --river-0: #4a5490; --river-1: #2a3166;
+  --lake-0: #2c3262; --lake-1: #0b0e26;
+  --glow: #f2ead6; --stars: 1;
+  --cloud: #2d3462; --raincloud: #262c56; --rain: rgba(205, 212, 255, 0.32);
+  --ink: #f3efe8; --ink-2: #cfcbd8;
+  --dim: rgba(9, 12, 32, 0.74);
+}
+
+/* ---------- Base ---------- */
+* { box-sizing: border-box; }
+
+html { background: var(--sky-0); }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  font: 400 17px/1.6 var(--sans);
+  background: linear-gradient(var(--sky-0), var(--sky-1) 55%, var(--sky-2)) fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--ink); }
+:focus-visible { outline: 2px solid var(--glow); outline-offset: 4px; border-radius: 2px; }
+::selection { background: color-mix(in srgb, var(--glow) 40%, transparent); }
+
+/* ---------- Scene ---------- */
+.scene { position: fixed; inset: 0; z-index: 0; overflow: hidden; -webkit-user-select: none; user-select: none; }
+.scene > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.scene-back { cursor: grab; touch-action: pan-y; }
+.scrubbing, .scrubbing * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+.scene-front { pointer-events: none; }
+.lake { position: absolute; left: 0; width: 100%; display: block; cursor: pointer; }
+.grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.13;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* soft shade behind the text block, top left */
+.scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 70% 60% at 0% 0%, rgba(5, 10, 25, 0.28), transparent 70%);
+}
+.sub .scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: var(--dim);
+}
+.scene-back, .lake, .scene-front, .grain { z-index: 0; }
+
+.stars { opacity: var(--stars); }
+.stars circle { fill: #fff; opacity: 0.85; }
+.stars .tw { animation: twinkle 5s ease-in-out infinite alternate; }
+@keyframes twinkle { from { opacity: 0.25; } to { opacity: 0.95; } }
+
+.sun-disc { fill: var(--glow); }
+.moon-disc { fill: #f2ead6; }
+.mare { fill: #d9cfb8; }
+
+.wisp path { fill: var(--cloud); opacity: 0.55; }
+.drift-a { animation: drift 70s ease-in-out infinite alternate; }
+.drift-b { animation: drift 90s ease-in-out infinite alternate-reverse; }
+@keyframes drift { from { transform: translateX(-50px); } to { transform: translateX(50px); } }
+
+.raincloud { fill: var(--raincloud); }
+.rain line {
+  stroke: var(--rain);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-dasharray: 14 22;
+  animation: rain 0.8s linear infinite;
+}
+@keyframes rain { to { stroke-dashoffset: -36; } }
+
+.far { fill: var(--far); }
+.mid1 { fill: var(--mid1); }
+.mid2 { fill: var(--mid2); }
+.floor { fill: var(--floor); }
+.flow {
+  fill: none;
+  stroke: var(--river-0);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-dasharray: 3 26;
+  opacity: 0.8;
+  animation: flow 3.2s linear infinite;
+}
+.flow-2 { animation-duration: 4.1s; opacity: 0.55; }
+@keyframes flow { to { stroke-dashoffset: -29; } }
+
+.staff rect { fill: var(--ink); opacity: 0.85; }
+.staff-ticks line { stroke: var(--lake-1); stroke-width: 1.4; }
+
+/* ---------- Text ---------- */
+.content {
+  position: relative;
+  z-index: 1;
+  max-width: 44rem;
+  padding: clamp(3rem, 11vh, 7rem) var(--pad-x) 9rem;
+  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.22);
+  pointer-events: none;   /* empty space passes through to the sky and lake */
+}
+.content > * { pointer-events: auto; }
+
+.name {
+  margin: 0 0 1.1rem;
+  font: 400 clamp(3.4rem, 8.5vw, 5.8rem)/0.98 var(--serif);
+  letter-spacing: -0.01em;
+}
+.tagline {
+  max-width: 33ch;
+  margin: 0 0 1.7rem;
+  font-size: clamp(1.05rem, 1.6vw, 1.2rem);
+  color: var(--ink-2);
+}
+
+.links { display: flex; flex-wrap: wrap; gap: 0.6rem 1.8rem; }
+.links a,
+.entries h2 a,
+.home-link {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.28em;
+  text-decoration-color: color-mix(in srgb, var(--ink) 50%, transparent);
+  transition: text-decoration-color 0.25s;
+}
+.links a:hover,
+.entries h2 a:hover,
+.home-link:hover { text-decoration-color: var(--glow); }
+.links a { font: 400 1.45rem/1.3 var(--serif); }
+
+/* Inner pages */
+.home-link { font: 400 1.3rem/1 var(--serif); }
+.page-title { margin: 1.4rem 0 2.2rem; font: 400 clamp(3rem, 7vw, 4.6rem)/1 var(--serif); }
+.entries { display: grid; gap: 1.7rem; margin: 0; padding: 0; list-style: none; }
+.entries h2 { margin: 0 0 0.25rem; font: 400 1.65rem/1.2 var(--serif); }
+.entries p { margin: 0; max-width: 52ch; color: var(--ink-2); }
+.group {
+  margin: 3.2rem 0 1.2rem;
+  font: 500 0.78rem/1 var(--sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+/* Bottom line: time at UConn */
+.status {
+  position: fixed;
+  z-index: 1;
+  left: var(--pad-x);
+  right: 1.5rem;
+  bottom: 1.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.4rem;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.now {
+  pointer-events: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+  text-decoration-color: color-mix(in srgb, var(--ink) 45%, transparent);
+  transition: text-decoration-color 0.25s;
+}
+.now:hover { text-decoration-color: var(--glow); }
+.now[hidden] { display: none; }
+
+@media (max-width: 600px) {
+  body { font-size: 16px; }
+  .content { padding-top: 4rem; }
+  .status { font-size: 0.78rem; bottom: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
