@@ -251,33 +251,53 @@
     return b.width ? b : null;
   }
 
+  // Put the rain cell over the headwaters, or where it stays clear of the text.
+  // Returns its box on screen.
+  function placeRain(text, s, vw, vh, rpx, gap) {
+    var bb = rainEl.getBBox(), visLeft = 800 - vw / (2 * s);
+    var leftEdge = Math.min(120, Math.round(visLeft + 16 / s - bb.x));
+    function put(tx, ty) {
+      rainEl.setAttribute('transform', 'translate(' + tx.toFixed(1) + ' ' + ty.toFixed(1) + ')');
+      return rainEl.getBoundingClientRect();
+    }
+    // Tall screens: the text fills the width, so start from the left edge to leave
+    // room for the sun and moon beside it.
+    var tx = vw < vh ? leftEdge : 120, ty = 6;
+    var box = put(tx, ty);
+    if (!text || box.left >= text.right + 12 || box.top >= text.bottom + 12) return box;
+
+    // Beside the text, if the sun and moon still fit to its right...
+    var dx = text.right + gap - box.left;
+    if (box.right + dx + gap + 3 * rpx <= vw - gap - rpx - 8) return put(tx + dx / s, ty);
+    // ...otherwise at the left edge, just below the links.
+    box = put(leftEdge, ty);
+    return put(leftEdge, ty + Math.max(0, text.bottom + 12 - box.top) / s);
+  }
+
   // Work out the patch of open sky the sun and moon travel through: right of the
   // rain cloud and of the text, from the ridge line up towards the top of the screen.
   function measureSky() {
     var s = scale(), vw = window.innerWidth, vh = window.innerHeight;
     var rpx = 32 * s, gap = 24;
 
-    // On tall screens the text fills the width, so the rain cell sits at the left edge
-    // to leave room beside it.
-    var bb = rainEl.getBBox();
-    var visLeft = 800 - vw / (2 * s);
-    var tx = vw < vh ? Math.min(120, Math.round(visLeft + 16 / s - bb.x)) : 120;
-    rainEl.setAttribute('transform', 'translate(' + tx + ' 6)');
-    var rain = rainEl.getBoundingClientRect();
+    var text = null;
+    if (isHome) {
+      ['.name', '.tagline', '.links'].forEach(function (q) {
+        var b = textRect(q);
+        if (!b) return;
+        text = text || { right: 0, bottom: 0 };
+        text.right = Math.max(text.right, b.right);
+        text.bottom = Math.max(text.bottom, b.bottom);
+      });
+    }
 
+    var rain = placeRain(text, s, vw, vh, rpx, gap);
     var xL = rain.right + gap + rpx, xR = vw - gap - rpx - 8;
     var topPx = Math.max(0.14 * vh, 56) + rpx;
 
-    if (isHome) {
-      var right = 0, bottom = 0;
-      ['.name', '.tagline', '.links'].forEach(function (q) {
-        var b = textRect(q);
-        if (b) { right = Math.max(right, b.right); bottom = Math.max(bottom, b.bottom); }
-      });
-      if (right + gap + rpx > xL) {
-        if (xR - (right + gap + rpx) >= 4 * rpx) xL = right + gap + rpx;   // room beside the text
-        else topPx = Math.max(topPx, bottom + gap + rpx);                  // otherwise below it
-      }
+    if (text && text.right + gap + rpx > xL) {
+      if (xR - (text.right + gap + rpx) >= 4 * rpx) xL = text.right + gap + rpx;   // room beside the text
+      else topPx = Math.max(topPx, text.bottom + gap + rpx);                       // otherwise below it
     }
     if (xR - xL < 2 * rpx) xL = xR - 2 * rpx;
 
