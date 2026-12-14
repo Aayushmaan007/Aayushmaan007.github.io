@@ -223,20 +223,11 @@
       '</svg>';
   }
 
-  function frontSVG() {
-    var ticks = '';
-    for (var k = 0; k < 7; k++) ticks += '<line x1="0" y1="' + (6 + k * 7) + '" x2="' + (k % 2 ? 3 : 5) + '" y2="' + (6 + k * 7) + '"/>';
-    return '' +
-      '<svg class="scene-front" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMax slice">' +
-      '<g class="staff" transform="translate(1388 852)"><rect width="7" height="58" rx="1"/><g class="staff-ticks">' + ticks + '</g></g>' +
-      '</svg>';
-  }
-
   function buildScene() {
     var wrap = document.createElement('div');
     wrap.className = 'scene';
     wrap.setAttribute('aria-hidden', 'true');
-    wrap.innerHTML = backSVG() + '<canvas class="lake"></canvas>' + frontSVG() + '<div class="grain"></div>';
+    wrap.innerHTML = backSVG() + '<canvas class="lake"></canvas><div class="grain"></div>';
     document.body.insertBefore(wrap, document.body.firstChild);
     return wrap;
   }
